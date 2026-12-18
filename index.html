@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Room Dashboard | AM Tech</title>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <style>
+    :root {
+      --bg: #020b1b;
+      --card: #0a1628;
+      --border: #1b2e4b;
+      --accent: #ffc800;
+      --blue: #2d8cff;
+      --green: #22c55e;
+      --red: #ef4444;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 24px;
+    }
+
+    .container {
+      max-width: 1050px;
+      margin: 0 auto;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--card);
+      border: 1px solid var(--border);
+      padding: 18px 24px;
+      border-radius: 14px;
+      margin-bottom: 24px;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    header h1 {
+      font-size: 1.4rem;
+      color: var(--accent);
+    }
+
+    header p {
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      background: rgba(239, 68, 68, 0.15);
+      color: var(--red);
+      border: 1px solid rgba(239, 68, 68, 0.3);
+    }
+
+    .status-badge.online {
+      background: rgba(34, 197, 94, 0.15);
+      color: var(--green);
+      border-color: rgba(34, 197, 94, 0.3);
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+    }
+
+    .card-title {
+      color: var(--muted);
+      font-size: 0.9rem;
+      margin-bottom: 10px;
+    }
+
+    .card-value {
+      font-size: 2rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .card-sub {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+
+    .section-title {
+      font-size: 1.1rem;
+      margin-bottom: 14px;
+      color: var(--accent);
+    }
+
+    .mode-group {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      padding: 12px 20px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #10203a;
+      color: var(--text);
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+
+    .btn:hover:not(:disabled) {
+      border-color: var(--accent);
+      transform: translateY(-1px);
+    }
+
+    .btn.active {
+      background: var(--accent);
+      color: #020b1b;
+      border-color: var(--accent);
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .controls-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 16px;
+      margin-top: 16px;
+    }
+
+    .toggle-btn {
+      width: 100%;
+      margin-top: 12px;
+      padding: 14px;
+    }
+
+    .toggle-btn.on {
+      background: rgba(255, 200, 0, 0.2);
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .slider-wrap {
+      margin-top: 14px;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--blue);
+      margin-top: 8px;
+      cursor: pointer;
+    }
+
+    input[type="range"]:disabled {
+      cursor: not-allowed;
+      opacity: 0.45;
+    }
+
+    .hint {
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-top: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>لوحة تحكم الغرفة الذكية (Smart Room)</h1>
+        <p>ESP32 (Wokwi) ⇄ MQTT Broker ⇄ Web Dashboard</p>
+      </div>
+      <div id="connStatus" class="status-badge">
+        <span class="dot"></span>
+        <span id="connText">جاري الاتصال...</span>
+      </div>
+    </header>
+
+    <!-- قراءات الحساسات -->
+    <div class="grid">
+      <div class="card">
+        <div class="card-title">درجة الحرارة (DHT22)</div>
+        <div class="card-value"><span id="tempVal">--</span> °C</div>
+        <div class="card-sub">التشغيل &gt; 28°C | الإيقاف &lt; 25°C</div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">الرطوبة (DHT22)</div>
+        <div class="card-value"><span id="humVal">--</span> %</div>
+        <div class="card-sub">قراءة لحظية من الغرفة</div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">الإضاءة المحيطة (LDR)</div>
+        <div class="card-value" id="ldrVal">--</div>
+        <div class="card-sub" id="ldrStatus">قيمة Analog (0 - 4095)</div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">حساس الحركة (PIR)</div>
+        <div class="card-value" id="motionVal">--</div>
+        <div class="card-sub" id="motionSub">في انتظار البيانات...</div>
+      </div>
+    </div>
+
+    <!-- أوضاع التشغيل -->
+    <div class="card">
+      <div class="section-title">وضع التشغيل الحالي (Operating Mode)</div>
+      <div class="mode-group">
+        <button class="btn" id="btnAuto" onclick="setMode('AUTO')">AUTO (تلقائي)</button>
+        <button class="btn" id="btnManual" onclick="setMode('MANUAL')">MANUAL (يدوي)</button>
+        <button class="btn" id="btnEco" onclick="setMode('ENERGY_SAVING')">ENERGY SAVING (توفير الطاقة)</button>
+      </div>
+      <p class="hint" id="modeHint">اختر الوضع MANUAL لتفعيل التحكم اليدوي في الإضاءة وسرعة المروحة من اللوحة.</p>
+    </div>
+
+    <!-- التحكم اليدوي -->
+    <div class="controls-grid">
+      <div class="card">
+        <div class="card-title">الإضاءة (LIGHT LED)</div>
+        <div class="card-value" id="lightStatus">OFF</div>
+        <button id="btnLightToggle" class="btn toggle-btn" onclick="toggleLight()" disabled>
+          تشغيل الإضاءة
+        </button>
+      </div>
+
+      <div class="card">
+        <div class="card-title">المروحة (FAN PWM)</div>
+        <div class="card-value"><span id="fanVal">0</span> %</div>
+        <div class="slider-wrap">
+          <input
+            type="range"
+            id="fanSlider"
+            min="0"
+            max="100"
+            step="5"
+            value="0"
+            onchange="setFanSpeed(this.value)"
+            oninput="document.getElementById('fanVal').innerText = this.value"
+            disabled
+          />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // إعدادات MQTT Broker (WebSockets)
+    const BROKER_URL = "wss://broker.emqx.io:8084/mqtt";
+const TOPICS = {
+      telemetry: "abdelrahman/smartroom/telemetry",
+      mode: "abdelrahman/smartroom/cmd/mode",
+      light: "abdelrahman/smartroom/cmd/light",
+      fan: "abdelrahman/smartroom/cmd/fan"
+    };
+    let currentMode = "AUTO";
+    let currentLight = false;
+
+    const client = mqtt.connect(BROKER_URL, {
+      clientId: "WebDash-" + Math.random().toString(16).substr(2, 8),
+      reconnectPeriod: 3000
+    });
+
+    const connStatus = document.getElementById("connStatus");
+    const connText = document.getElementById("connText");
+
+    client.on("connect", () => {
+      connStatus.classList.add("online");
+      connText.innerText = "متصل بالـ MQTT";
+      client.subscribe(TOPICS.telemetry);
+    });
+
+    client.on("close", () => {
+      connStatus.classList.remove("online");
+      connText.innerText = "غير متصل";
+    });
+
+    client.on("error", (err) => {
+      console.error("MQTT Error:", err);
+      connStatus.classList.remove("online");
+      connText.innerText = "خطأ في الاتصال";
+    });
+
+    client.on("message", (topic, payload) => {
+      if (topic !== TOPICS.telemetry) return;
+
+      try {
+        const data = JSON.parse(payload.toString());
+
+        // تحديث الحساسات
+        document.getElementById("tempVal").innerText = data.temp.toFixed(1);
+        document.getElementById("humVal").innerText = data.hum.toFixed(0);
+        document.getElementById("ldrVal").innerText = data.ldr;
+        document.getElementById("ldrStatus").innerText = data.ldr > 2000 ? "إضاءة منخفضة (ظلام)" : "إضاءة جيدة";
+
+        const motionEl = document.getElementById("motionVal");
+        const motionSub = document.getElementById("motionSub");
+        if (data.motion) {
+          motionEl.innerText = "توجد حركة";
+          motionEl.style.color = "#22c55e";
+          motionSub.innerText = "تم رصد حركة في الغرفة";
+        } else {
+          motionEl.innerText = "لا توجد حركة";
+          motionEl.style.color = "#94a3b8";
+          motionSub.innerText = "الغرفة هادئة حالياً";
+        }
+
+        // تحديث الوضع
+        currentMode = data.mode;
+        updateModeUI(currentMode);
+
+        // تحديث حالة النور
+        currentLight = data.light;
+        const lightStatus = document.getElementById("lightStatus");
+        const btnLight = document.getElementById("btnLightToggle");
+        lightStatus.innerText = currentLight ? "ON" : "OFF";
+        lightStatus.style.color = currentLight ? "#ffc800" : "#94a3b8";
+        btnLight.innerText = currentLight ? "إطفاء الإضاءة" : "تشغيل الإضاءة";
+        btnLight.classList.toggle("on", currentLight);
+
+        // تحديث سرعة المروحة
+        document.getElementById("fanVal").innerText = data.fan;
+        document.getElementById("fanSlider").value = data.fan;
+      } catch (e) {
+        console.error("Invalid JSON:", e);
+      }
+    });
+
+    function updateModeUI(mode) {
+      document.getElementById("btnAuto").classList.toggle("active", mode === "AUTO");
+      document.getElementById("btnManual").classList.toggle("active", mode === "MANUAL");
+      document.getElementById("btnEco").classList.toggle("active", mode === "ENERGY_SAVING");
+
+      const isManual = (mode === "MANUAL");
+      document.getElementById("btnLightToggle").disabled = !isManual;
+      document.getElementById("fanSlider").disabled = !isManual;
+
+      const hint = document.getElementById("modeHint");
+      if (mode === "AUTO") {
+        hint.innerText = "الوضع التلقائي مفعل: الحساسات تتحكم في الإضاءة والمروحة.";
+      } else if (mode === "MANUAL") {
+        hint.innerText = "الوضع اليدوي مفعل: يمكنك التحكم في الإضاءة والمروحة من اللوحة أو من الأزرار.";
+      } else {
+        hint.innerText = "وضع توفير الطاقة مفعل: إطفاء أسرع للإضاءة وحد أقصى 50% لسرعة المروحة.";
+      }
+    }
+
+    function setMode(mode) {
+      client.publish(TOPICS.mode, mode);
+    }
+
+    function toggleLight() {
+      if (currentMode !== "MANUAL") return;
+      client.publish(TOPICS.light, currentLight ? "OFF" : "ON");
+    }
+
+    function setFanSpeed(val) {
+      if (currentMode !== "MANUAL") return;
+      client.publish(TOPICS.fan, String(val));
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+Libraries we will need :
+-----------------------
+
+1) PubSubClient
+2) DHT sensor library
+3) Adafruit Unified Sensor
+4) LiquidCrystal I2C
+5) ArduinoJson
